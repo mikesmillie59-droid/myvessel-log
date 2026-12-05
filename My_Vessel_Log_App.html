@@ -1027,20 +1027,43 @@ function parseDate(str) {
   return new Date(parseInt(y), months[m], parseInt(d));
 }
 
+// Find the MOST RECENT log entry for a task (highest engine hours, then latest date).
+// Task names are matched ignoring capitals and extra spaces.
+function sameTaskName(a, b) {
+  return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+}
+function findLatestLog(taskName, side) {
+  let best = null;
+  state.loggedTasks.forEach(l => {
+    if (!sameTaskName(l.task, taskName)) return;
+    if (side && !(l.engines || []).some(e => e === side || e === 'both')) return;
+    if (!best) { best = l; return; }
+    const bh = best.hours || 0, lh = l.hours || 0;
+    if (lh > bh) { best = l; return; }
+    if (lh === bh) {
+      const bd = parseDate(best.date), ld = parseDate(l.date);
+      if (ld && (!bd || ld >= bd)) best = l;
+    }
+  });
+  return best;
+}
+
 function getEngineStatus(task, side) {
   const curHrs = side === 'port' ? state.portHrs : state.stbdHrs;
   const data = task[side];
   const isHourBased = /hrs/i.test(task.freq);
 
-  const logged = state.loggedTasks.find(l =>
-    l.task === task.name && (l.engines.includes(side) || l.engines.includes('both'))
-  );
+  const logged = findLatestLog(task.name, side);
 
   if (isHourBased) {
     const interval = parseInt(task.freq);
     let nh = data.nextHrs;
-    if (logged && logged.hours) {
-      nh = logged.hours + (isNaN(interval) ? 0 : interval);
+    const fromLog = (logged && logged.hours) ? logged.hours + (isNaN(interval) ? 0 : interval) : null;
+    if (fromLog !== null && (nh === null || nh === undefined)) {
+      nh = fromLog;
+    } else if (fromLog !== null) {
+      // Use whichever is later: the latest log entry or the hours set on the Engines card
+      nh = Math.max(nh, fromLog);
     } else if (nh === null) {
       // Never logged and no baseline set yet — schedule from current hours
       nh = curHrs + (isNaN(interval) ? 0 : interval);
@@ -1117,7 +1140,7 @@ function renderDashboard() {
     const worst = worstStatus(ps.cls, ss.cls);
     if (worst === 'overdue') overdueCount++;
     if (worst === 'due-soon') dueSoonCount++;
-    const logged = state.loggedTasks.find(l => l.task === task.name);
+    const logged = findLatestLog(task.name);
     // Tick = done this cycle: logged, and not yet due again
     const doneThisCycle = logged && worst !== 'overdue' && worst !== 'due-soon';
     const loggedClass = doneThisCycle ? ' logged' : '';
@@ -1144,7 +1167,7 @@ function renderDashboard() {
   scheduledTasks.forEach((t, i) => {
     const st = getScheduledStatus(t);
     // Tick = done this cycle: logged, and not yet due again
-    const schedDone = !!state.loggedTasks.find(l => l.task === t.name) && st.cls !== 'overdue' && st.cls !== 'due-soon';
+    const schedDone = !!findLatestLog(t.name) && st.cls !== 'overdue' && st.cls !== 'due-soon';
     const lastVal = toDateInputVal(t.lastDate);
     const nextVal = toDateInputVal(t.nextDate);
     schedHTML += `
@@ -1186,7 +1209,7 @@ function renderEngineList() {
     const cardCls = worst === 'overdue' ? 'overdue-any' :
                     worst === 'due-soon' ? 'due-soon-any' :
                     worst === 'ok' ? 'ok-all' : 'no-sched-all';
-    const logged = state.loggedTasks.find(l => l.task === task.name);
+    const logged = findLatestLog(task.name);
     const isHourBased = /hrs/i.test(task.freq);
 
     const freqNum = isHourBased ? (parseInt(task.freq) || '') : '';
@@ -1529,8 +1552,10 @@ function resetStockPanel() {
 }
 
 function quickLog(taskName, engine) {
-  const existing = state.loggedTasks.find(l => l.task === taskName);
-  if (existing) { showToast(`${taskName} already logged ✓`); return; }
+  // Only block a double-tap: same task already logged today
+  const todayStr = formatDate(new Date());
+  const existing = state.loggedTasks.find(l => sameTaskName(l.task, taskName) && l.date === todayStr);
+  if (existing) { showToast(`${taskName} already logged today ✓`); return; }
   openLogForm(taskName, engine);
 }
 
@@ -1632,7 +1657,7 @@ function submitLog() {
 
   selectedEngines.forEach(eng => {
     if (eng === 'port' || eng === 'stbd') {
-      const tsk = engineTasks.find(t => t.name === task);
+      const tsk = engineTasks.find(t => sameTaskName(t.name, task));
       if (tsk) {
         tsk[eng].lastDate = dateStr;
         if (hrs) tsk[eng].lastHrs = parseInt(hrs);
@@ -1653,7 +1678,7 @@ function submitLog() {
   });
 
   // Also recalculate scheduled tasks
-  const schedTask = scheduledTasks.find(t => t.task === task || t.name === task);
+  const schedTask = scheduledTasks.find(t => sameTaskName(t.task, task) || sameTaskName(t.name, task));
   if (schedTask) {
     schedTask.lastDate = dateStr;
     const nd = calcNextDate(dateStr, schedTask.interval);
