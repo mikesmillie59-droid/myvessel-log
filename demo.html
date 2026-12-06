@@ -919,8 +919,8 @@ function loadState() {
   } catch(e) { console.warn('Load failed:', e); }
 }
 
-function clearLocalData() {
-  if (!confirm('This will clear all saved tasks and hours from this device. Only do this after syncing with Claude. Are you sure?')) return;
+function clearLocalData(ok) {
+  if (!ok) { askConfirm('This will clear all saved tasks and hours from this device. Only do this after syncing with Claude. Are you sure?', function(){ clearLocalData(true); }); return; }
   localStorage.removeItem(STORAGE_KEY);
   // Keep _persist so engine hours and inventory survive
   location.reload();
@@ -1171,8 +1171,8 @@ function renderEngineList() {
   document.getElementById('engineTaskList').innerHTML = html;
 }
 
-function deleteLogEntry(idx) {
-  if (!confirm('Delete this log entry?')) return;
+function deleteLogEntry(idx, ok) {
+  if (!ok) { askConfirm('Delete this log entry?', function(){ deleteLogEntry(idx, true); }); return; }
   state.loggedTasks.splice(idx, 1);
   saveState();
   renderLog();
@@ -1779,14 +1779,33 @@ function saveEditPart(idx) {
   showToast('✓ Part updated');
 }
 
-function deletePart(idx) {
+function deletePart(idx, ok) {
   const item = inventory[idx];
   if (!item) return;
-  if (!confirm(`Delete "${item.name}" from inventory?`)) return;
+  if (!ok) { askConfirm(`Delete "${item.name}" from inventory?`, function(){ deletePart(idx, true); }); return; }
   inventory.splice(idx, 1);
   saveState();
   renderInventory();
   showToast('Part removed');
+}
+
+// ── In-app "Are you sure?" box (replaces browser popups, which some browsers block) ──
+function askConfirm(msg, onYes){
+  let ov=document.getElementById('askOverlay');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='askOverlay'; ov.className='log-overlay';
+    ov.style.zIndex='100001';
+    ov.innerHTML='<div class="log-panel" style="max-width:440px;"><div class="log-title">Are you sure?</div>'+
+      '<div class="log-subtitle" id="askMsg" style="margin-bottom:16px;"></div>'+
+      '<button class="log-submit-btn" id="askYes" style="width:100%;">Yes</button>'+
+      '<button class="log-submit-btn" id="askNo" style="width:100%;margin-top:8px;background:var(--hull);border:1px solid rgba(255,255,255,0.2);">Cancel</button></div>';
+    ov.addEventListener('click', function(e){ if(e.target===ov) ov.classList.remove('open'); });
+    document.body.appendChild(ov);
+  }
+  document.getElementById('askMsg').textContent = msg;
+  document.getElementById('askYes').onclick = function(){ ov.classList.remove('open'); onYes(); };
+  document.getElementById('askNo').onclick  = function(){ ov.classList.remove('open'); };
+  ov.classList.add('open');
 }
 
 function showToast(msg) {
@@ -2156,8 +2175,8 @@ function submitTrip(){
   }
 }
 
-function deleteTrip(id){
-  if(!confirm('Delete this trip?')) return;
+function deleteTrip(id, ok){
+  if (!ok) { askConfirm('Delete this trip?', function(){ deleteTrip(id, true); }); return; }
   state.trips = (state.trips||[]).filter(t=>t.id!==id);
   saveState();
   renderTrips();
@@ -2208,8 +2227,8 @@ function openBackup(){ buildBackupOverlay(); document.getElementById('backupOver
 function closeBackup(){ const o=document.getElementById('backupOverlay'); if(o) o.classList.remove('open'); }
 function backupOverlayClick(e){ if(e.target && e.target.id==='backupOverlay') closeBackup(); }
 
-function resetDevice(){
-  if(!confirm('Erase the logbook on this device and start setup again? This cannot be undone — download a backup first if you want to keep it.')) return;
+function resetDevice(ok){
+  if (!ok) { askConfirm('Erase the logbook on this device and start setup again? This cannot be undone — download a backup first if you want to keep it.', function(){ resetDevice(true); }); return; }
   try { Object.keys(localStorage).filter(function(k){ return k.indexOf(STORAGE_KEY)===0; }).forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
   try { location.reload(); } catch(e){}
 }
@@ -2260,12 +2279,13 @@ function restoreBackup(input){
     try { parsed = JSON.parse(ev.target.result); }
     catch(err){ showToast('That does not look like a backup file'); return; }
     if(!parsed || parsed.app !== 'My Vessel Log' || !parsed.data){ showToast('That is not a My Vessel Log backup'); return; }
-    if(!confirm('Restore this backup? It will replace the logbook currently on this device.')) return;
-    try {
-      applyBackup(parsed);
-      showToast('Restored — reloading…');
-      setTimeout(function(){ try { location.reload(); } catch(e){} }, 700);
-    } catch(err){ showToast('Restore failed'); }
+    askConfirm('Restore this backup? It will replace the logbook currently on this device.', function(){
+      try {
+        applyBackup(parsed);
+        showToast('Restored — reloading…');
+        setTimeout(function(){ try { location.reload(); } catch(e){} }, 700);
+      } catch(err){ showToast('Restore failed'); }
+    });
   };
   reader.readAsText(file);
 }
