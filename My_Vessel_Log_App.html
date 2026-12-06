@@ -956,8 +956,8 @@ function loadState() {
   applyHiddenTasks();
 }
 
-function clearLocalData() {
-  if (!confirm('This will clear all saved tasks and hours from this device. Only do this after syncing with Claude. Are you sure?')) return;
+function clearLocalData(ok) {
+  if (!ok) { askConfirm('This will clear all saved tasks and hours from this device. Only do this after syncing with Claude. Are you sure?', function(){ clearLocalData(true); }); return; }
   localStorage.removeItem(STORAGE_KEY);
   // Keep _persist so engine hours and inventory survive
   location.reload();
@@ -1272,8 +1272,8 @@ function renderEngineList() {
   document.getElementById('engineTaskList').innerHTML = html;
 }
 
-function deleteLogEntry(idx) {
-  if (!confirm('Delete this log entry?')) return;
+function deleteLogEntry(idx, ok) {
+  if (!ok) { askConfirm('Delete this log entry?', function(){ deleteLogEntry(idx, true); }); return; }
   state.loggedTasks.splice(idx, 1);
   saveState();
   renderLog();
@@ -1980,10 +1980,10 @@ function saveEditPart(idx) {
   showToast('✓ Part updated');
 }
 
-function deletePart(idx) {
+function deletePart(idx, ok) {
   const item = inventory[idx];
   if (!item) return;
-  if (!confirm(`Delete "${item.name}" from inventory?`)) return;
+  if (!ok) { askConfirm(`Delete "${item.name}" from inventory?`, function(){ deletePart(idx, true); }); return; }
   inventory.splice(idx, 1);
   saveState();
   renderInventory();
@@ -2009,10 +2009,10 @@ function saveEditSchedTask(idx) {
   showToast('✓ Task updated');
 }
 
-function deleteScheduledTask(idx) {
+function deleteScheduledTask(idx, ok) {
   const t = scheduledTasks[idx];
   if (!t) return;
-  if (!confirm(`Delete "${t.name}" from your maintenance list? This won't delete any log history you've already recorded for it.`)) return;
+  if (!ok) { askConfirm(`Delete "${t.name}" from your maintenance list? This won't delete any log history you've already recorded for it.`, function(){ deleteScheduledTask(idx, true); }); return; }
   if (!t.userAdded && !hiddenScheduledTaskNames.includes(t.name)) hiddenScheduledTaskNames.push(t.name);
   scheduledTasks.splice(idx, 1);
   saveState();
@@ -2075,16 +2075,35 @@ function saveEditEngineTask(idx) {
   showToast('✓ Task updated');
 }
 
-function deleteEngineTask(idx) {
+function deleteEngineTask(idx, ok) {
   const t = engineTasks[idx];
   if (!t) return;
-  if (!confirm(`Delete "${t.name}" from your engine task list? This won't delete any log history you've already recorded for it.`)) return;
+  if (!ok) { askConfirm(`Delete "${t.name}" from your engine task list? This won't delete any log history you've already recorded for it.`, function(){ deleteEngineTask(idx, true); }); return; }
   if (!t.userAdded && !hiddenEngineTaskNames.includes(t.name)) hiddenEngineTaskNames.push(t.name);
   engineTasks.splice(idx, 1);
   saveState();
   renderDashboard();
   renderEngineList();
   showToast('Task removed');
+}
+
+// ── In-app "Are you sure?" box (replaces browser popups, which some browsers block) ──
+function askConfirm(msg, onYes){
+  let ov=document.getElementById('askOverlay');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='askOverlay'; ov.className='log-overlay';
+    ov.style.zIndex='100001';
+    ov.innerHTML='<div class="log-panel" style="max-width:440px;"><div class="log-title">Are you sure?</div>'+
+      '<div class="log-subtitle" id="askMsg" style="margin-bottom:16px;"></div>'+
+      '<button class="log-submit-btn" id="askYes" style="width:100%;">Yes</button>'+
+      '<button class="log-submit-btn" id="askNo" style="width:100%;margin-top:8px;background:var(--hull);border:1px solid rgba(255,255,255,0.2);">Cancel</button></div>';
+    ov.addEventListener('click', function(e){ if(e.target===ov) ov.classList.remove('open'); });
+    document.body.appendChild(ov);
+  }
+  document.getElementById('askMsg').textContent = msg;
+  document.getElementById('askYes').onclick = function(){ ov.classList.remove('open'); onYes(); };
+  document.getElementById('askNo').onclick  = function(){ ov.classList.remove('open'); };
+  ov.classList.add('open');
 }
 
 function showToast(msg) {
@@ -2492,8 +2511,8 @@ function submitTrip(){
   }
 }
 
-function deleteTrip(id){
-  if(!confirm('Delete this trip?')) return;
+function deleteTrip(id, ok){
+  if (!ok) { askConfirm('Delete this trip?', function(){ deleteTrip(id, true); }); return; }
   state.trips = (state.trips||[]).filter(t=>t.id!==id);
   saveState();
   renderTrips();
@@ -2566,7 +2585,8 @@ function buildBackupOverlay(){
       '<h4>Restore from a backup</h4>'+
       '<p>Loads a backup file onto this device. This replaces the logbook currently here.</p>'+
       '<button class="log-submit-btn" style="width:100%;background:var(--hull);border:1px solid rgba(255,255,255,0.2);" onclick="triggerRestore()">Restore from a backup</button>'+
-      '<input type="file" id="restoreFileInput" accept="application/json,.json" style="display:none;" onchange="restoreBackup(this)">'+
+      '<input type="file" id="restoreFileInput" accept="application/json,.json,text/plain" style="display:none;" onchange="restoreBackup(this)">'+
+      '<div id="restoreMsg" style="display:none;margin-top:12px;"></div>'+
     '</div>'+
     '<div class="bk-section">'+'<h4 style="color:#f0a89f;">Start fresh</h4>'+'<p>Erases the logbook on this device and returns to first-time setup. Download a backup first if you want to keep it.</p>'+'<button class="log-submit-btn" style="width:100%;background:rgba(178,58,46,0.15);border:1px solid rgba(178,58,46,0.5);color:#f0a89f;" onclick="resetDevice()">Erase &amp; start setup again</button>'+'</div>'+
     '<button class="log-submit-btn" style="width:100%;margin-top:14px;background:var(--hull);border:1px solid rgba(255,255,255,0.2);" onclick="closeBackup()">Close</button>'+
@@ -2581,8 +2601,8 @@ function openBackup(){ buildBackupOverlay(); document.getElementById('backupOver
 function closeBackup(){ const o=document.getElementById('backupOverlay'); if(o) o.classList.remove('open'); }
 function backupOverlayClick(e){ if(e.target && e.target.id==='backupOverlay') closeBackup(); }
 
-function resetDevice(){
-  if(!confirm('Erase the logbook on this device and start setup again? This cannot be undone — download a backup first if you want to keep it.')) return;
+function resetDevice(ok){
+  if (!ok) { askConfirm('Erase the logbook on this device and start setup again? This cannot be undone — download a backup first if you want to keep it.', function(){ resetDevice(true); }); return; }
   try { Object.keys(localStorage).filter(function(k){ return k.indexOf(STORAGE_KEY)===0; }).forEach(function(k){ localStorage.removeItem(k); }); } catch(e){}
   try { location.reload(); } catch(e){}
 }
@@ -2623,25 +2643,53 @@ function applyBackup(parsed){
   Object.keys(parsed.data).forEach(function(k){ localStorage.setItem(k, parsed.data[k]); });
 }
 
+let pendingRestore = null;
+function restoreMsg(html){
+  buildBackupOverlay();
+  const ov=document.getElementById('backupOverlay');
+  ov.style.zIndex='100000';           // sit above the first-time setup screen too
+  ov.classList.add('open');
+  const m=document.getElementById('restoreMsg');
+  m.innerHTML=html; m.style.display = html ? 'block' : 'none';
+}
+function restoreError(msg){
+  pendingRestore = null;
+  restoreMsg('<p style="color:#f0a89f;margin:0;">'+msg+'</p>');
+}
 function restoreBackup(input){
   const file = input.files && input.files[0];
   input.value = '';
   if(!file) return;
   const reader = new FileReader();
+  reader.onerror = function(){ restoreError('Could not read that file. Please try again.'); };
   reader.onload = function(ev){
     let parsed;
     try { parsed = JSON.parse(ev.target.result); }
-    catch(err){ showToast('That does not look like a backup file'); return; }
-    if(!parsed || parsed.app !== 'My Vessel Log' || !parsed.data){ showToast('That is not a My Vessel Log backup'); return; }
-    if(!confirm('Restore this backup? It will replace the logbook currently on this device.')) return;
-    try {
-      applyBackup(parsed);
-      showToast('Restored — reloading…');
-      setTimeout(function(){ try { location.reload(); } catch(e){} }, 700);
-    } catch(err){ showToast('Restore failed'); }
+    catch(err){ restoreError('That file does not look like a My Vessel Log backup. Choose the file ending in <b>-backup-….json</b>.'); return; }
+    if(!parsed || parsed.app !== 'My Vessel Log' || !parsed.data){ restoreError('That is not a My Vessel Log backup file.'); return; }
+    pendingRestore = parsed;
+    let boat = '';
+    try { const v = JSON.parse(parsed.data[STORAGE_KEY + '_vessel'] || 'null'); if (v && v.name) boat = v.name; } catch(e){}
+    let when = '';
+    try { if (parsed.exportedAt) when = new Date(parsed.exportedAt).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}); } catch(e){}
+    restoreMsg(
+      '<p style="color:var(--foam);margin:0 0 10px;">Restore <b>'+wzEsc(boat || 'this backup')+'</b>'+(when?' (saved '+wzEsc(when)+')':'')+'? This replaces the logbook currently on this device.</p>'+
+      '<button class="log-submit-btn" style="width:100%;" onclick="confirmRestore()">Yes, restore it</button>'+
+      '<button class="log-submit-btn" style="width:100%;margin-top:8px;background:var(--hull);border:1px solid rgba(255,255,255,0.2);" onclick="cancelRestore()">Cancel</button>'
+    );
   };
   reader.readAsText(file);
 }
+function confirmRestore(){
+  if(!pendingRestore) return;
+  try {
+    applyBackup(pendingRestore);
+    pendingRestore = null;
+    restoreMsg('<p style="color:var(--green);margin:0;">Restored ✓ — loading your logbook…</p>');
+    setTimeout(function(){ try { location.reload(); } catch(e){} }, 700);
+  } catch(err){ restoreError('Restore failed — this browser may be blocking storage (e.g. private browsing).'); }
+}
+function cancelRestore(){ pendingRestore = null; restoreMsg(''); }
 
 // ═══════════════════════════════════════════════════════════════════
 // FIRST-RUN SETUP WIZARD  —  self-service onboarding
